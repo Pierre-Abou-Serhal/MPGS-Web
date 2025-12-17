@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>MPGS 3DS Demo (via your ASP.NET proxy)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <script src="https://test-sgbl.mtf.gateway.mastercard.com/form/version/100/merchant/TEST002M7023/session.js"></script>
+    <script src="https://test-gateway.mastercard.com/static/threeDS/1.3.0/three-ds.min.js" data-error="errorCallback"
+            data-cancel="cancelCallback"></script>
+    
+    <style id="antiClickjack">body{display:none !important;}</style>
+</head>
+   <body>
+   <!-- CREATE THE HTML FOR THE PAYMENT PAGE -->
+
+   <div>Please enter your payment details:</div>
+   <h3>Credit Card</h3>
+   <div>Card Number: <input type="text" id="card-number" class="input-field" title="card number" aria-label="enter your card number" value="" tabindex="1" readonly></div>
+   <div>Expiry Month:<input type="text" id="expiry-month" class="input-field" title="expiry month" aria-label="two digit expiry month" value="" tabindex="2" readonly></div>
+   <div>Expiry Year:<input type="text" id="expiry-year" class="input-field" title="expiry year" aria-label="two digit expiry year" value="" tabindex="3" readonly></div>
+   <div>Security Code:<input type="text" id="security-code" class="input-field" title="security code" aria-label="three digit CCV security code" value="" tabindex="4" readonly></div>
+   <div>Cardholder Name:<input type="text" id="cardholder-name" class="input-field" title="cardholder name" aria-label="enter name on card" value="" tabindex="5" readonly></div>
+   <div><button id="payButton" onclick="pay('card');">Pay Now</button></div>
+   
+   <hr>
+
+   <div id="3DSUI"></div>
+   <div id="sessionId"></div>
+   </body>
+   <!-- JAVASCRIPT FRAME-BREAKER CODE TO PROVIDE PROTECTION AGAINST IFRAME CLICK-JACKING -->
+   <script type="module">
+       if (self === top) {
+           var antiClickjack = document.getElementById("antiClickjack");
+           antiClickjack.parentNode.removeChild(antiClickjack);
+       } else {
+           top.location = self.location;
+       }
+
+       let sessionId;
+       
+       // Creating session upon loading the page
+       try {
+           const res = await fetch('/api/session', {
+               method: 'POST',
+               headers: { 'Content-Type': 'application/json' },
+               body: JSON.stringify({ session: { authenticationLimit: Number(25) } })
+           });
+           const text = await res.text();
+           if (!res.ok) throw new Error(text || 'CreateSession failed');
+           const data = JSON.parse(text);
+           const sid = data?.session?.id;
+           if (!sid) throw new Error('No session.id in response');
+           sessionId = sid;
+           
+       } catch (err) {
+           console.log(err);
+           sessionId = 'NO_SESSION_ID';
+       }
+       
+       document.getElementById('sessionId').innerHTML = sessionId;
+       
+       PaymentSession.configure({
+           session: sessionId,
+           fields: {
+               // Attach hosted fields to your payment page
+               card: {
+                   number: "#card-number",
+                   securityCode: "#security-code",
+                   expiryMonth: "#expiry-month",
+                   expiryYear: "#expiry-year",
+                   nameOnCard: "#cardholder-name"
+               }
+           },
+           frameEmbeddingMitigation: ["javascript"],
+           callbacks: {
+               formSessionUpdate: function(response) {
+                   // HANDLE RESPONSE FOR UPDATE SESSION
+                   if (response.status) {
+                       if ("ok" == response.status) {
+                           console.log("Session updated with data: " + response.session.id);
+
+                           //check if the security code was provided by the user
+                           if (response.sourceOfFunds.provided.card.securityCode) {
+                               console.log("Security code was provided.");
+                           }
+
+                           //check if the user entered a MasterCard credit card
+                           if (response.sourceOfFunds.provided.card.scheme == 'MASTERCARD') {
+                               console.log("The user entered a MasterCard credit card.")
+                           }
+                       } else if ("fields_in_error" == response.status)  {
+
+                           console.log("Session update failed with field errors.");
+                           if (response.errors.cardNumber) {
+                               console.log("Card number invalid or missing.");
+                           }
+                           if (response.errors.expiryYear) {
+                               console.log("Expiry year invalid or missing.");
+                           }
+                           if (response.errors.expiryMonth) {
+                               console.log("Expiry month invalid or missing.");
+                           }
+                           if (response.errors.securityCode) {
+                               console.log("Security code invalid.");
+                           }
+                           if (response.errors.number) {
+                               console.log("Gift card number invalid or missing.");
+                           }
+                           if (response.errors.pin) {
+                               console.log("Pin invalid or missing.");
+                           }
+                           if (response.errors.bankAccountHolder) {
+                               console.log("Bank account holder invalid.");
+                           }
+                           if (response.errors.bankAccountNumber) {
+                               console.log("Bank account number invalid.");
+                           }
+                           if (response.errors.routingNumber) {
+                               console.log("Routing number invalid.");
+                           }
+                       } else if ("request_timeout" == response.status)  {
+                           console.log("Session update failed with request timeout: " + response.errors.message);
+                       } else if ("system_error" == response.status)  {
+                           console.log("Session update failed with system error: " + response.errors.message);
+                       }
+                   } else {
+                       console.log("Session update failed: " + response);
+                   }
+               }
+           },
+           interaction: {
+               displayControl: {
+                   formatCard: "EMBOSSED",
+                   invalidFieldCharacters: "REJECT"
+               }
+           }
+       });
+
+       console.log(ThreeDS.isConfigured());
+       /**
+        Configure method with the configuration{} parameter set and demonstrates the state change of the ThreeDS object before and after the configure method is invoked.
+        */
+       ThreeDS.configure({
+           merchantId: 'TEST002M7023',
+           sessionId: sessionId,
+           containerId: "3DSUI",
+           callback: function () {
+               if (ThreeDS.isConfigured())
+                   console.log("Done with configure");
+           },
+           configuration: {
+               userLanguage: "en-AU", //Optional parameter
+               wsVersion: 100
+           }
+       });
+
+       //The output of this call will return 'true', since the API is configured
+       console.log(ThreeDS.isConfigured());
+
+       //The output of the following code might look like "ThreeDS JS API Version : 1.2.0"
+       console.log("ThreeDS JS API Version : " + ThreeDS.version);
+
+       
+       
+   </script>
+   
+   <script type="text/javascript">
+       async function pay(paymentType) {
+           
+           let sessionId = document.getElementById('sessionId').innerHTML;
+           
+           // UPDATE THE SESSION WITH THE INPUT FROM HOSTED FIELDS
+           if (paymentType === 'giftCard') {
+               PaymentSession.updateSessionFromForm(paymentType, '<localCardBrand>');
+           } else {
+               PaymentSession.updateSessionFromForm(paymentType);
+
+
+               const version = Number(100);
+               const merchantId = 'TEST002M7023';
+               const orderId = 'ORD_101';
+
+
+               const payload = {
+                   order: {
+                       id: orderId,
+                       amount: '100.00',
+                       currency: 'USD'
+                   },
+                   authentication: {
+                       channel: "PAYER_APP",
+                       redirectResponseUrl: `https://localhost:7049/3ds/acs-callback/${sessionId}`
+                   },
+               };
+
+               try {
+                   const url = `/api/rest/version/${version}/merchant/${encodeURIComponent(merchantId)}/session/${encodeURIComponent(sessionId)}`;
+                   const res = await fetch(url, {
+                       method: 'PUT',
+                       headers: { 'Content-Type': 'application/json' },
+                       body: JSON.stringify(payload)
+                   });
+                   const text = await res.text();
+                   if (!res.ok) throw new Error(text || 'Update Session failed');
+                   const data = JSON.parse(text);
+                   
+               } catch (err) {
+                   console.log(err);
+                   setStatus('Update Session failed', 'err');
+               }
+               
+               var optionalParams = {
+                   sourceOfFunds: {
+                       type: "CARD"
+                   },
+               };
+
+               ThreeDS.initiateAuthentication('ORD_101', 'TRX_101', function (data) {
+                   if (data && data.error) {
+                       var error = data.error;
+
+                       //Something bad happened, the error value will match what is returned by the Authentication API
+                       console.error("error.code : ", error.code);
+                       console.error("error.msg : ", error.msg);
+                       console.error("error.result : ", error.result);
+                       console.error("error.status : ", error.status);
+                   } else {
+                       console.log("After Initiate 3DS ", data);
+
+                       //data.response will contain information like gatewayRecommendation, authentication version, and so on.
+                       console.log("REST API raw response ", data.restApiResponse);
+                       console.log("Correlation Id", data.correlationId);
+                       console.log("Gateway Recommendation", data.gatewayRecommendation);
+                       console.log("HTML Redirect Code", data.htmlRedirectCode);
+                       console.log("Authentication Version", data.authenticationVersion);
+
+                       switch (data.gatewayRecommendation) {
+                           case "PROCEED":
+                               var optionalParams = {
+                                   fullScreenRedirect: true,
+                                   billing: {
+                                       address: {
+                                           city: "London",
+                                           country: "GBR"
+                                       }
+                                   }
+                               };
+
+                               ThreeDS.authenticatePayer('ORD_101', 'TRX_101', function (data) {
+                                   if (!data.error) {
+                                       //data.response will contain all the response payload from the AUTHENTICATE_PAYER call.
+                                       console.log("REST API response ", data.restApiResponse);
+                                       console.log("HTML redirect code", data.htmlRedirectCode);
+                                       displayReceipt(data);
+                                   }
+                               }, optionalParams);
+
+
+                           function displayReceipt(apiResponse) {
+                               var responseBody = {
+                                   "apiResponse": apiResponse
+                               };
+
+                               var xhr = new XMLHttpRequest();
+                               xhr.open('PUT', '3dsreceipt', true);
+                               xhr.setRequestHeader('Content-Type', 'application/json');
+                               xhr.onreadystatechange = function () {
+                                   if (xhr.readyState == XMLHttpRequest.DONE) {
+                                       document.documentElement.innerHTML = this.response;
+                                   }
+                               }
+                               xhr.send(JSON.stringify(responseBody));
+                           }
+                               break;
+                           case "RESUBMIT_WITH_ALTERNATIVE_PAYMENT_DETAILS":
+                               tryOtherPayment();//Card does not support 3DS and transaction filtering rules require 3DS on this transaction: Ask the payer to select a different payment method.
+                               break;
+                       }
+                   }
+               }, optionalParams);
+               
+           }
+       }
+   </script>
+   
+</html>
